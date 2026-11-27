@@ -345,11 +345,15 @@ func computePersistentVolumeClaim(defaultName string, defaultSize *resource.Quan
 }
 
 func appendAstarteRendezvousServerEnvVars(ret []v1.EnvVar, cr *apiv2alpha1.Astarte) []v1.EnvVar {
+	return appendAstarteRendezvousServerEnvVarsForComponent(ret, cr, apiv2alpha1.Pairing)
+}
+
+func appendAstarteRendezvousServerEnvVarsForComponent(ret []v1.EnvVar, cr *apiv2alpha1.Astarte, component apiv2alpha1.AstarteComponent) []v1.EnvVar {
 	if cr.Spec.FDO == nil || cr.Spec.FDO.RendezvousServer == nil {
 		return ret
 	}
 
-	// Here we are sure that RendezvousServer is set
+	prefix := strings.ToUpper(component.String())
 	scheme := "https"
 	port := 443
 	if !pointy.BoolValue(cr.Spec.API.SSL, true) {
@@ -362,19 +366,15 @@ func appendAstarteRendezvousServerEnvVars(ret []v1.EnvVar, cr *apiv2alpha1.Astar
 
 	ret = append(ret,
 		v1.EnvVar{
-			Name:  "PAIRING_FDO_RENDEZVOUS_HOST",
+			Name:  prefix + "_FDO_RENDEZVOUS_HOST",
 			Value: host,
 		},
 		v1.EnvVar{
-			Name:  "PAIRING_FDO_RENDEZVOUS_PORT",
+			Name:  prefix + "_FDO_RENDEZVOUS_PORT",
 			Value: strconv.Itoa(int(rsPort)),
 		},
 		v1.EnvVar{
 			Name:  "ASTARTE_BASE_URL_HOST",
-			Value: cr.Spec.API.Host,
-		},
-		v1.EnvVar{
-			Name:  "ASTARTE_BASE_URL_DOMAIN",
 			Value: cr.Spec.API.Host,
 		},
 		v1.EnvVar{
@@ -390,15 +390,15 @@ func appendAstarteRendezvousServerEnvVars(ret []v1.EnvVar, cr *apiv2alpha1.Astar
 	// Rendezvous SSL configuration
 	if cr.Spec.FDO.RendezvousServer.Connection.SSLConfiguration.Enable {
 		ret = append(ret, v1.EnvVar{
-			Name:  "PAIRING_FDO_RENDEZVOUS_SSL_ENABLED",
-			Value: "true",
+			Name:  prefix + "_FDO_RENDEZVOUS_SSL_ENABLED",
+			Value: strconv.FormatBool(true),
 		})
 
 		// CA configuration
 		if cr.Spec.FDO.RendezvousServer.Connection.SSLConfiguration.CustomCASecret.Name != "" {
 			// getAstarteCommonVolumes will mount the volume for us, if we're here. So trust the rest of our code.
 			ret = append(ret, v1.EnvVar{
-				Name:  "PAIRING_FDO_RENDEZVOUS_SSL_CA_FILE",
+				Name:  prefix + "_FDO_RENDEZVOUS_SSL_CA_FILE",
 				Value: "/rendezvous-ssl/ca.crt",
 			})
 		}
@@ -407,40 +407,37 @@ func appendAstarteRendezvousServerEnvVars(ret []v1.EnvVar, cr *apiv2alpha1.Astar
 		switch {
 		case cr.Spec.FDO.RendezvousServer.Connection.SSLConfiguration.CustomSNI != "":
 			ret = append(ret, v1.EnvVar{
-				Name:  "PAIRING_FDO_RENDEZVOUS_SSL_CUSTOM_SNI",
+				Name:  prefix + "_FDO_RENDEZVOUS_SSL_CUSTOM_SNI",
 				Value: cr.Spec.FDO.RendezvousServer.Connection.SSLConfiguration.CustomSNI,
 			})
 		case !pointy.BoolValue(cr.Spec.FDO.RendezvousServer.Connection.SSLConfiguration.SNI, true):
 			ret = append(ret, v1.EnvVar{
-				Name:  "PAIRING_FDO_RENDEZVOUS_SSL_DISABLE_SNI",
-				Value: "true",
+				Name:  prefix + "_FDO_RENDEZVOUS_SSL_DISABLE_SNI",
+				Value: strconv.FormatBool(true),
 			})
 		}
 	}
 
 	return ret
-
 }
 
-// appendAstarteFDOEnvVars returns the environment variables needed to enable FDO support in Pairing
-func appendAstarteFDOEnvVars(ret []v1.EnvVar, cr *apiv2alpha1.Astarte) []v1.EnvVar {
-	fdoEnabled := cr.Spec.FDO != nil && cr.Spec.FDO.Enable
+// appendAstarteFDOEnvVars returns the environment variables needed to enable FDO support for the given Astarte component
+func appendAstarteFDOEnvVars(ret []v1.EnvVar, cr *apiv2alpha1.Astarte, component apiv2alpha1.AstarteComponent) []v1.EnvVar {
+	prefix := strings.ToUpper(component.String())
+	fdoEnabled := misc.IsFDOEnabled(cr)
 
 	// In Astarte >= 1.4, FDO is mandatory and cannot be disabled.
 	// The webhook prevents reaching this state, but CRs created before the webhook was
 	// active may still have FDO disabled on a version that requires it. Here we force it.
-	if !fdoEnabled {
-		if checker, err := version.NewChecker(cr.Spec.Version); err == nil && !checker.Supports(version.OptionalFDO) {
-			log.Info("FDO is disabled but Astarte version >= 1.4 requires it. Forcing FDO enable.",
-				"version", cr.Spec.Version)
-			fdoEnabled = true
-		}
+	if cr.Spec.FDO != nil && !cr.Spec.FDO.Enable && fdoEnabled {
+		log.Info("FDO is disabled but Astarte version >= 1.4 requires it. Forcing FDO enable.",
+			"version", cr.Spec.Version, "component", component)
 	}
 
-	ret = append(ret, v1.EnvVar{Name: "PAIRING_ENABLE_FDO", Value: strconv.FormatBool(fdoEnabled)})
+	ret = append(ret, v1.EnvVar{Name: prefix + "_ENABLE_FDO", Value: strconv.FormatBool(fdoEnabled)})
 
 	if fdoEnabled {
-		ret = appendAstarteRendezvousServerEnvVars(ret, cr)
+		ret = appendAstarteRendezvousServerEnvVarsForComponent(ret, cr, component)
 	}
 
 	return ret

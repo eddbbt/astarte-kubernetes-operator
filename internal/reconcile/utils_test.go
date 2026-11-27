@@ -593,20 +593,71 @@ var _ = Describe("Utils functions testing", Ordered, Serial, func() {
 	})
 
 	Describe("Test getFDOEnvironmentVariables", func() {
-		It("should return FDO env vars including ASTARTE_BASE_URL_HOST and ASTARTE_BASE_URL_DOMAIN when FDO is enabled", func() {
-			cr.Spec.Features.FDO = &apiv2alpha1.AstarteFDOSpec{
+		const testFDOHost = "fdo.example.com"
+
+		It("should return FDO env vars when FDO is enabled on Astarte >= 1.4.0", func() {
+			cr.Spec.Version = "1.4.0"
+			cr.Spec.FDO = &apiv2alpha1.AstarteFDOSpec{
 				Enable: true,
-				RendezvousServer: apiv2alpha1.HostAndPort{
-					Host: "fdo.example.com",
-					Port: pointy.Int32(8041),
+				RendezvousServer: &apiv2alpha1.AstarteRendezvousServerSpec{
+					Connection: apiv2alpha1.AstarteRendezvousServerConnectionSpec{
+						HostAndPort: apiv2alpha1.HostAndPort{
+							Host: testFDOHost,
+							Port: pointy.Int32(8041),
+						},
+					},
 				},
 			}
 			cr.Spec.API.Host = CustomAPIHost
 
-			envVars := appendAstarteFDOEnvVars(nil, cr)
-			Expect(envVars).To(ContainElement(v1.EnvVar{Name: "ASTARTE_BASE_URL_HOST", Value: CustomAPIHost}))
-			Expect(envVars).To(ContainElement(v1.EnvVar{Name: "ASTARTE_BASE_URL_DOMAIN", Value: CustomAPIHost}))
-			Expect(envVars).To(ContainElement(v1.EnvVar{Name: "PAIRING_ENABLE_FDO", Value: "true"}))
+			pairingVars := appendAstarteFDOEnvVars(nil, cr, apiv2alpha1.Pairing)
+			Expect(pairingVars).To(ContainElement(v1.EnvVar{Name: "ASTARTE_BASE_URL_HOST", Value: CustomAPIHost}))
+			Expect(pairingVars).To(ContainElement(v1.EnvVar{Name: "PAIRING_ENABLE_FDO", Value: "true"}))
+			Expect(pairingVars).To(ContainElement(v1.EnvVar{Name: "PAIRING_FDO_RENDEZVOUS_HOST", Value: testFDOHost}))
+			Expect(pairingVars).To(ContainElement(v1.EnvVar{Name: "PAIRING_FDO_RENDEZVOUS_PORT", Value: "8041"}))
+
+			dupVars := appendAstarteFDOEnvVars(nil, cr, apiv2alpha1.DataUpdaterPlant)
+			Expect(dupVars).To(ContainElement(v1.EnvVar{Name: "DATA_UPDATER_PLANT_ENABLE_FDO", Value: "true"}))
+			Expect(dupVars).To(ContainElement(v1.EnvVar{Name: "DATA_UPDATER_PLANT_FDO_RENDEZVOUS_HOST", Value: testFDOHost}))
+			Expect(dupVars).To(ContainElement(v1.EnvVar{Name: "DATA_UPDATER_PLANT_FDO_RENDEZVOUS_PORT", Value: "8041"}))
+		})
+
+		It("should return FDO env vars when Enable is true on Astarte < 1.4.0", func() {
+			cr.Spec.Version = "1.3.0"
+			cr.Spec.FDO = &apiv2alpha1.AstarteFDOSpec{
+				Enable: true,
+				RendezvousServer: &apiv2alpha1.AstarteRendezvousServerSpec{
+					Connection: apiv2alpha1.AstarteRendezvousServerConnectionSpec{
+						HostAndPort: apiv2alpha1.HostAndPort{
+							Host: testFDOHost,
+							Port: pointy.Int32(8041),
+						},
+					},
+				},
+			}
+
+			Expect(appendAstarteFDOEnvVars(nil, cr, apiv2alpha1.Pairing)).To(ContainElement(v1.EnvVar{Name: "PAIRING_ENABLE_FDO", Value: "true"}))
+			Expect(appendAstarteFDOEnvVars(nil, cr, apiv2alpha1.DataUpdaterPlant)).To(ContainElement(v1.EnvVar{Name: "DATA_UPDATER_PLANT_ENABLE_FDO", Value: "true"}))
+		})
+
+		It("should return false FDO env vars when Enable is false on Astarte < 1.4.0", func() {
+			cr.Spec.Version = "1.3.0"
+			cr.Spec.FDO = &apiv2alpha1.AstarteFDOSpec{
+				Enable: false,
+			}
+
+			Expect(appendAstarteFDOEnvVars(nil, cr, apiv2alpha1.Pairing)).To(ContainElement(v1.EnvVar{Name: "PAIRING_ENABLE_FDO", Value: "false"}))
+			Expect(appendAstarteFDOEnvVars(nil, cr, apiv2alpha1.DataUpdaterPlant)).To(ContainElement(v1.EnvVar{Name: "DATA_UPDATER_PLANT_ENABLE_FDO", Value: "false"}))
+		})
+
+		It("should force FDO enabled on Astarte >= 1.4.0 even if Enable is false", func() {
+			cr.Spec.Version = "1.4.0"
+			cr.Spec.FDO = &apiv2alpha1.AstarteFDOSpec{
+				Enable: false,
+			}
+
+			Expect(appendAstarteFDOEnvVars(nil, cr, apiv2alpha1.Pairing)).To(ContainElement(v1.EnvVar{Name: "PAIRING_ENABLE_FDO", Value: "true"}))
+			Expect(appendAstarteFDOEnvVars(nil, cr, apiv2alpha1.DataUpdaterPlant)).To(ContainElement(v1.EnvVar{Name: "DATA_UPDATER_PLANT_ENABLE_FDO", Value: "true"}))
 		})
 	})
 

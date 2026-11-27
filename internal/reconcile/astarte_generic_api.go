@@ -408,7 +408,7 @@ func getAstartePairingEnvVars(cr *apiv2alpha1.Astarte) []v1.EnvVar {
 	ret = appendRabbitMQConnectionEnvVars(ret, "ASTARTE_EVENTS_PRODUCER_AMQP", cr)
 
 	// FDO support
-	ret = appendAstarteFDOEnvVars(ret, cr)
+	ret = appendAstarteFDOEnvVars(ret, cr, apiv2alpha1.Pairing)
 
 	// Vault support (available since Astarte 1.4)
 	if astarteVersionCheck, err := version.NewChecker(cr.Spec.Version); err != nil {
